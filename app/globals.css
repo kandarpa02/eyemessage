@@ -77,6 +77,7 @@ body {
   font-size: 15px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+  transition: background-color 180ms ease, color 180ms ease;
 }
 
 a {
@@ -161,6 +162,7 @@ select {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
+  animation: fade-in 200ms ease-out both;
 }
 
 .stack {
@@ -222,11 +224,16 @@ select {
   background: var(--surface);
   color: var(--text);
   cursor: pointer;
-  transition: filter 120ms ease, opacity 120ms ease;
+  transition: filter 120ms ease, opacity 120ms ease, transform 100ms ease,
+    background-color 150ms ease, border-color 150ms ease;
 }
 
 .btn:hover:not(:disabled) {
   filter: brightness(0.97);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .btn:disabled {
@@ -350,6 +357,7 @@ select {
   gap: 12px;
   padding: 14px 16px;
   border-top: 1px solid var(--border);
+  transition: background-color 150ms ease, transform 120ms ease;
 }
 
 .conversation-row:first-child {
@@ -358,6 +366,10 @@ select {
 
 .conversation-row:hover {
   background: var(--surface-2);
+}
+
+.conversation-row:active {
+  transform: scale(0.995);
 }
 
 .conversation-body {
@@ -430,6 +442,7 @@ select {
   flex-direction: column;
   align-items: flex-start;
   max-width: 78%;
+  animation: rise-in 180ms ease-out both;
 }
 
 .message-row.own {
@@ -485,6 +498,10 @@ select {
   padding: 0 18px 4px;
   font-size: 0.75rem;
   color: var(--muted);
+}
+
+.typing:not(:empty) {
+  animation: typing-pulse 1.5s ease-in-out infinite;
 }
 
 .composer {
@@ -607,4 +624,45 @@ select {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* Motion */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes typing-pulse {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

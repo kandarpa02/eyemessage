@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 
+import { NotificationManager } from '@/components/notifications/NotificationManager'
 import { getSessionUser } from '@/lib/auth'
 import { getMySettings } from '@/lib/data/settings'
 
@@ -17,26 +18,31 @@ export const viewport: Viewport = {
   ],
 }
 
-async function resolveTheme(): Promise<'light' | 'dark' | 'system'> {
-  const user = await getSessionUser()
-  if (!user) return 'system'
-
-  const settings = await getMySettings()
-  if (settings?.theme === 'light' || settings?.theme === 'dark') {
-    return settings.theme
-  }
-
-  return 'system'
-}
-
 export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const theme = await resolveTheme()
+  // Fetched once and shared by the theme and the notification manager.
+  const user = await getSessionUser()
+  const settings = user ? await getMySettings() : null
+
+  const theme =
+    settings?.theme === 'light' || settings?.theme === 'dark'
+      ? settings.theme
+      : 'system'
 
   return (
     <html lang="en" data-theme={theme}>
-      <body>{children}</body>
+      <body>
+        {children}
+
+        {user ? (
+          <NotificationManager
+            userId={user.id}
+            notificationsEnabled={settings?.notifications_enabled ?? true}
+            notificationSound={settings?.notification_sound ?? true}
+          />
+        ) : null}
+      </body>
     </html>
   )
 }

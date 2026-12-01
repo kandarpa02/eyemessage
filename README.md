@@ -4,7 +4,8 @@ Private, minimal direct messaging. Phase 1 is the **backend foundation plus a
 deliberately plain Next.js shell** that exercises it end to end: real Supabase
 Auth (Google), Postgres with Row Level Security, Realtime, and Storage.
 
-The UI is functional but unstyled by design. Visual polish is Phase 2.
+The UI stays minimal — plain CSS with a few subtle transitions — so the security
+model and data flow are easy to audit. A richer design can replace it later.
 
 - **Frontend:** Next.js 16 App Router + TypeScript, plain CSS. Runs on
   `http://localhost:3000` during development and is intended to deploy to
@@ -92,6 +93,7 @@ CLI:
 | `20261201071422` | `avatars_bucket.sql` | `avatars` bucket + storage policies |
 | `20261201073549` | `mark_read_rpc.sql` | `mark_conversation_read(uuid)` — server-clock read receipts |
 | `20261201074706` | `service_role_grants.sql` | explicit DML for the server-only `service_role` |
+| `20261201083026` | `settings_upsert_grants.sql` | `INSERT` grants so an owner can self-heal a missing settings row |
 
 They were applied with the Supabase MCP server (`apply_migration`) because the
 Supabase CLI/Docker is not available locally. To apply them to a fresh project,
@@ -152,6 +154,34 @@ Realtime publication: `public.messages` and `public.conversation_participants`.
 Typing indicators use ephemeral Broadcast on `typing:<conversationId>` and write
 nothing to the database.
 
+### Notifications and sound
+
+`components/notifications/NotificationManager.tsx` is mounted in the root layout
+for signed-in users. It opens **one** realtime subscription to `messages`
+INSERTs; Postgres RLS scopes the stream to the caller's conversations, so no
+conversation filter is needed in the browser.
+
+- A new message from somebody else triggers a short generated chime
+  (`lib/notifications/sound.ts`, Web Audio — no audio asset is shipped).
+- If the `Enable browser notifications` preference is on **and** the browser
+  permission was granted, a system notification is shown through the
+  `Notification` API.
+- Messages for the conversation that is currently open **and visible** are
+  skipped, so reading a chat does not buzz for every incoming message.
+- The AudioContext is unlocked on the first pointer/key interaction (browser
+  autoplay policy). "Test sound" and "Test notification" in settings call the
+  same paths directly.
+- Delivery requires eyemessage to be open in a tab, including a background tab.
+  There is no service worker or Web Push, so nothing arrives while the browser is
+  fully closed. Tab-open notifications also depend on the browser's permission
+  and on its background-tab throttling.
+
+### Motion
+
+`app/globals.css` defines short `fade-in`, `rise-in` (new messages) and
+`typing-pulse` animations plus hover/active transitions. Everything is disabled
+by the `prefers-reduced-motion: reduce` media query.
+
 ---
 
 ## 4. Testing
@@ -161,7 +191,9 @@ nothing to the database.
 `supabase/tests/rls.sql` is a single transaction that creates three real auth
 users (so the signup trigger runs), switches to the `authenticated` role with
 simulated JWT claims, asserts allowed and denied operations, and rolls everything
-back. It ends with `ALL RLS TESTS PASSED`.
+back. Its fixture assertions are scoped to those three ids, so it also runs
+against a project that already has real accounts. It ends with
+`ALL RLS TESTS PASSED`.
 
 Run it with any privileged SQL connection (Supabase SQL editor or MCP
 `execute_sql`). Do not run only parts of it.
@@ -173,10 +205,11 @@ npm run verify
 ```
 
 Creates three throwaway users, then exercises the real Data, Storage and
-Realtime APIs: profile creation and RLS denials, duplicate-DM prevention, message
-send/edit/soft-delete, read receipts, unread counts, realtime delivery, and avatar
-upload/read/delete permissions (including the bucket's MIME and size limits). It
-deletes the users afterwards.
+Realtime APIs: profile creation and RLS denials, settings updates and the missing
+row self-heal path, duplicate-DM prevention, message send/edit/soft-delete, read
+receipts, unread counts, realtime delivery, and avatar upload/read/delete
+permissions (including the bucket's MIME and size limits). It deletes the users
+afterwards.
 
 Requires the **Email** provider to be enabled (fixtures sign in with a password)
 even though the UI only offers Google.
@@ -187,24 +220,34 @@ even though the UI only offers Google.
 2. Sign in with Google → triggers create your profile and settings.
 3. Search another account by username, start a conversation, exchange messages in
    two browsers; edits and deletes propagate in realtime.
-4. Settings: rename, change avatar, toggle theme/privacy, sign out.
-5. Sign in as a second account and confirm the first account's conversation is
+4. Settings: rename, change avatar, change theme and privacy toggles, save (the
+   theme applies on refresh and survives a reload), sign out. Saving must not
+   show a permission error.
+5. In Settings, press **Test sound** once after any click, then **Test
+   notification** and allow the browser prompt. Save with notifications enabled.
+6. With a second account, send a message while the first tab is on another page
+   (or in the background): the chime plays and a system notification appears.
+   With the conversation itself open and visible, no notification fires.
+7. Sign in as a second account and confirm the first account's conversation is
    invisible.
 
 #### Verified in this phase
 
 - `npm run build` and `npm run typecheck` pass.
 - `supabase/tests/rls.sql` → `ALL RLS TESTS PASSED` (anon denial, cross-user
-  isolation, constraints, RPC-only writes, storage policy logic).
-- `npm run verify` → **43/43 checks passed** against the real project (profiles,
-  DM dedupe, messages, realtime, read receipts, avatar storage, anonymous
-  denial). The suite cleans up its users, conversations and objects.
+  isolation, constraints, RPC-only writes, storage policy logic, full-row
+  settings update).
+- `npm run verify` → **48/48 checks passed** against the real project (profiles,
+  settings incl. self-heal insert, DM dedupe, messages, realtime, read receipts,
+  avatar storage, anonymous denial). The suite cleans up its users,
+  conversations and objects.
 - Route gating checked with `curl`: `/`, `/settings`, `/c/:id` return `307` to
   `/login`; `/login` returns `200`; `/api/account/delete` returns `401` without a
   session; `/auth/callback` without a code redirects to `/login?error=missing_code`.
-- **Still manual:** one real Google sign-in. The Google provider was disabled at
-  the time of writing; enable it per section 2 and sign in once to confirm the
-  trigger-created profile and settings row.
+- A real Google sign-in was completed against the project, and the provider is
+  enabled.
+- **Still manual:** the two-account notification/sound test, because the browser
+  notification prompt and background-tab behaviour cannot be driven headlessly.
 
 ---
 
@@ -219,11 +262,13 @@ app/
   settings/page.tsx           profile, avatar, preferences, delete account
   actions/auth.ts             sign-out server action
   api/account/delete/route.ts service-role account deletion
-components/                   Avatar, NewConversation, ChatView, settings forms
+components/                   Avatar, NewConversation, ChatView, settings forms,
+                              notifications/NotificationManager
 lib/
   auth.ts                     getClaims()-based session helpers
   env.ts                      public env access
   data/                       server-side queries (profiles, conversations, messages, settings)
+  notifications/sound.ts      Web Audio chime + autoplay unlock
   supabase/{client,server,admin}.ts
   validation.ts               shared validation + error messages
 proxy.ts                      session refresh + route gating
@@ -243,8 +288,13 @@ types/database.ts             generated types (matches remote schema)
 - Group conversations are representable (`type = 'group'`) but there is no
   creation RPC or UI for them.
 - Read receipts update `last_read_at`, but there is no "seen" bubble UI yet.
-- Presence, notifications and notification sound are stored as preferences;
-  delivery (browser notifications, sound) is not implemented.
+- Presence, notifications and notification sound are stored as preferences.
+  Notifications and sound are implemented for a tab that is open; there is no
+  Web Push/service worker, so nothing arrives while the browser is closed.
+- Notification sound needs one user interaction after page load (browser autoplay
+  policy). If the AudioContext is still suspended, the chime is silently skipped.
+- System notifications only fire for messages in other conversations or while the
+  tab is hidden; the visible, open conversation is deliberately muted.
 - Typing indicators use an unauthenticated Broadcast channel
   (`typing:<conversationId>`). It carries only a user id, never message content,
   and knowing a conversation UUID is required; it is best-effort and not stored.

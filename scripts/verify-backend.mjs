@@ -157,6 +157,91 @@ try {
     alice.client.from('profiles').update({ username: `verify_bob_${suffix}` }).eq('id', alice.user.id),
   )
 
+  section('Settings')
+  const { data: defaultSettings, error: settingsReadError } = await alice.client
+    .from('user_settings')
+    .select('*')
+    .eq('user_id', alice.user.id)
+    .single()
+  check(
+    'signup trigger created default settings',
+    !settingsReadError && Boolean(defaultSettings),
+    settingsReadError?.message,
+  )
+
+  // The settings form saves by updating every preference column; the owner needs
+  // UPDATE privileges on all of them.
+  const { data: savedSettings, error: saveSettingsError } = await alice.client
+    .from('user_settings')
+    .update({
+      theme: 'dark',
+      notifications_enabled: false,
+      notification_sound: false,
+      show_online_presence: false,
+      read_receipts_enabled: false,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('user_id', alice.user.id)
+    .select('theme, notifications_enabled, notification_sound, show_online_presence, read_receipts_enabled')
+    .single()
+  check(
+    'settings form full-row update works',
+    !saveSettingsError &&
+      savedSettings?.theme === 'dark' &&
+      savedSettings?.notifications_enabled === false &&
+      savedSettings?.notification_sound === false &&
+      savedSettings?.show_online_presence === false &&
+      savedSettings?.read_receipts_enabled === false,
+    saveSettingsError?.message,
+  )
+
+  // Self-heal path: if the trigger row ever went missing, the owner must be able
+  // to insert it with every preference column.
+  await admin.from('user_settings').delete().eq('user_id', bob.user.id)
+  const { data: recreatedSettings, error: recreateSettingsError } = await bob.client
+    .from('user_settings')
+    .insert({
+      user_id: bob.user.id,
+      theme: 'light',
+      notifications_enabled: true,
+      notification_sound: true,
+      show_online_presence: true,
+      read_receipts_enabled: true,
+      updated_at: new Date().toISOString(),
+    })
+    .select('user_id, theme')
+    .single()
+  check(
+    'owner can recreate a missing settings row',
+    !recreateSettingsError && recreatedSettings?.user_id === bob.user.id && recreatedSettings?.theme === 'light',
+    recreateSettingsError?.message,
+  )
+
+  const { data: foreignSettings, error: foreignSettingsError } = await alice.client
+    .from('user_settings')
+    .insert({
+      user_id: carol.user.id,
+      theme: 'dark',
+      notifications_enabled: false,
+      notification_sound: false,
+      show_online_presence: false,
+      read_receipts_enabled: false,
+      updated_at: new Date().toISOString(),
+    })
+    .select('user_id')
+  check(
+    'cross-user settings insert is blocked (RLS)',
+    Boolean(foreignSettingsError) || (foreignSettings ?? []).length === 0,
+    foreignSettingsError?.message,
+  )
+
+  const { data: foreignUpdate } = await alice.client
+    .from('user_settings')
+    .update({ theme: 'dark', updated_at: new Date().toISOString() })
+    .eq('user_id', carol.user.id)
+    .select('user_id')
+  check('cross-user settings update is blocked (RLS)', (foreignUpdate ?? []).length === 0)
+
   section('Direct conversations')
   const { data: conversationId, error: conversationError } = await alice.client.rpc(
     'create_direct_conversation',

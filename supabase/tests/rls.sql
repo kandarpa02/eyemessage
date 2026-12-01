@@ -49,14 +49,43 @@ values
 -- Signup trigger assertions
 do $$
 begin
-  if (select count(*) from public.profiles) <> 3 then
+  -- Count only the fixture ids: a real project may already have signed-up users.
+  if (
+    select count(*) from public.profiles
+     where id in (
+       '11111111-1111-1111-1111-111111111111',
+       '22222222-2222-2222-2222-222222222222',
+       '33333333-3333-3333-3333-333333333333'
+     )
+  ) <> 3 then
     raise exception 'FAIL: expected 3 profiles from signup trigger, got %',
-      (select count(*) from public.profiles);
+      (
+        select count(*) from public.profiles
+         where id in (
+           '11111111-1111-1111-1111-111111111111',
+           '22222222-2222-2222-2222-222222222222',
+           '33333333-3333-3333-3333-333333333333'
+         )
+      );
   end if;
 
-  if (select count(*) from public.user_settings) <> 3 then
+  if (
+    select count(*) from public.user_settings
+     where user_id in (
+       '11111111-1111-1111-1111-111111111111',
+       '22222222-2222-2222-2222-222222222222',
+       '33333333-3333-3333-3333-333333333333'
+     )
+  ) <> 3 then
     raise exception 'FAIL: expected 3 settings rows from signup trigger, got %',
-      (select count(*) from public.user_settings);
+      (
+        select count(*) from public.user_settings
+         where user_id in (
+           '11111111-1111-1111-1111-111111111111',
+           '22222222-2222-2222-2222-222222222222',
+           '33333333-3333-3333-3333-333333333333'
+         )
+      );
   end if;
 
   if not exists (
@@ -214,6 +243,31 @@ begin
     raise exception 'FAIL: alice created settings for carol';
   exception when insufficient_privilege then null;
   end;
+
+  -- The settings form sends every preference column in one UPDATE.
+  update public.user_settings
+     set theme = 'dark',
+         notifications_enabled = false,
+         notification_sound = false,
+         show_online_presence = true,
+         read_receipts_enabled = false,
+         updated_at = now()
+   where user_id = '11111111-1111-1111-1111-111111111111';
+  get diagnostics affected = row_count;
+  if affected <> 1 then
+    raise exception 'FAIL: full-row settings update did not apply';
+  end if;
+
+  if not exists (
+    select 1 from public.user_settings
+     where user_id = '11111111-1111-1111-1111-111111111111'
+       and theme = 'dark'
+       and notifications_enabled = false
+       and notification_sound = false
+       and read_receipts_enabled = false
+  ) then
+    raise exception 'FAIL: full-row settings update did not persist';
+  end if;
 end $$;
 
 -- ---------------------------------------------------------------------------
