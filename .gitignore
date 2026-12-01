@@ -1,0 +1,24 @@
+# dependencies
+node_modules/
+
+# next.js
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# env files (never commit secrets)
+.env
+.env.*
+!.env.example
+
+# local supabase / adapter output
+.supabase/
+.open-next/
+.wrangler/
+
+# os / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
